@@ -29,7 +29,7 @@ COPY --from=0 /jws/ .
 # Server install.
 # Get dependencies.
 RUN	apt-get update && \
-	apt-get install -y ncat man file && \
+	apt-get install -y socat man file && \
 	apt-get clean && \
 	rm -rf /var/lib/apt/lists/*
 

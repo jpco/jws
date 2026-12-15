@@ -24,8 +24,11 @@ if {!~ $PORT ()} {
 	server-port = $PORT
 }
 
-if {~ $NCAT_LOCAL_PORT ()} {
-	forever {ncat -klp $server-port -e $0 || exit 3}
+if {~ $child ()} {
+	local (child = yup)
+	forever {
+		socat TCP-LISTEN:$server-port,reuseaddr,fork EXEC:$0,nofork || exit 3
+	}
 }
 
 
@@ -138,6 +141,13 @@ fn build-nav {
 # Wrap it all in an exception handler that will yell in HTTP
 #
 
+let (opener = <=%read) {
+	# Bail on the first signs of an attempted TLS connection.We can't
+	# handle it and if we don't stop now it'll just cause mayhem.
+	if {~ $opener \x16\x03\x01*} {exit}
+	(method reqpath version) = <={%split ' ' <={~~ $opener *\r}}
+}
+
 catch @ exception {
 	echo >[1=2] 'Exception while serving:' $exception
 	respond 500 text/html
@@ -147,8 +157,6 @@ catch @ exception {
 	# Parse the request.  Populate $method, $reqpath, $version, and variables
 	# for any request headers.
 	#
-
-	(method reqpath version) = <={%split ' ' <={~~ <=%read *\r}}
 
 	let (q = <={~~ $reqpath *'?'*})
 	if {!~ $q ()} {
