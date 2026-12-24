@@ -26,44 +26,49 @@ After a bit of messing about to decide on a <code>$server-port</code> based on t
 
 <figure>
 <pre>
-<code>if {~ $NCAT_LOCAL_PORT ()} {
-	forever {ncat -klp $server-port -e $0 || exit 3}
+<code>if {~ $child ()} {
+	local (child = yup)
+	forever {
+		socat TCP-LISTEN:$server-port EXEC:$0,nofork || exit 3
+	}
 }</code>
 </pre>
 </figure>
 
 <p>
-This bit of code is controlled by the <code>$NCAT_LOCAL_PORT</code> variable, which is unset when the script is originally invoked, but set later by <code>ncat</code>.
-Because of this, the top-level script just runs an infinite loop of <code>ncat</code> calls.
+This bit of code is controlled by the <code>$child</code> variable, which is unset when the script is originally invoked, but set within the body of the <code>if</code>.
+Because of this, the top-level script just runs an infinite loop of <code>socat</code> calls.
 
 <p>
-The <code>ncat</code> binary is the part that handles the actual TCP networking.
+The <code>socat</code> binary is the part that handles the actual TCP networking.
 Sorry if you thought the shell would natively handle that&mdash;<i>es</i> isn&rsquo;t quite capable of something like that yet.
-In particular, this command is written expecting <a href=https://nmap.org/ncat>the <code>ncat</code> distributed as part of the nmap project</a>; certain other versions of netcat lack the <code>-e</code> argument this server needs.
+Previously, the script used <code>ncat</code>; however, there was an occasional bug due to <code>ncat</code>&rsquo;s buffered pipes where the child script might exit before <code>ncat</code> had finished reading from the pipe, and the <code>SIGCHLD</code> would interrupt sending any of the remaining data over the network.
+<code>socat</code> provides better control over the communication mechanism with child processes and so can avoid this.
 
 <p>
 The exact invocation looks like this:
 
 <figure>
 <pre>
-<code>ncat -klp $server-port -e $0</code>
+<code>socat TCP-LISTEN:$server-port EXEC:$0,nofork</code>
 </pre>
 </figure>
 
 <p>
-The <code>-k</code> and <code>-l</code> flags are what make <code>ncat</code> run as a TCP server, and <code>-p $server-port</code> sets the port on which to listen.
-This is set to 8080 when running within a container, since that&rsquo;s the standard, and 8181 when running standalone, since that&rsquo;s more likely to be free on an arbitrary host.
+The <code>TCP-LISTEN:$server-port</code> argument configures <code>socat</code> to listen for TCP connections on the port <code>$server-port</code>.
+The server port is set to 8080 when running within a container, since that&rsquo;s the standard, and 8181 when running standalone, since that&rsquo;s more likely to be free on an arbitrary host.
 
 <p>
-The last flag, <code>-e</code>, configures <code>ncat</code> to execute a command when a request is received.
-The command can read its standard input to look at the request, and can write to standard output to specify the response.
-In this case, the argument we give to <code>-e</code> is the path to the script itself, stored in the <code>$0</code> variable.
-When we invoke the subcommand, because <code>ncat</code> has set <code>$NCAT_LOCAL_PORT</code>, we skip running the server loop and instead move on to the remainder of the script, which handles each individual request.
+The second argument, <code>EXEC:$0,nofork</code>, configures <code>socat</code> to <code>execvp()</code> a child process to communicate over the established TCP connection (the <code>nofork</code> option is a mild efficiency measure).
+<code>socat</code> writes incoming data (the request, in HTTP) to the child&rsquo;s standard input, and the child can write to its standard output to send outgoing data back.
+This communication happens over a Unix domain socket.
+In this case, the argument we give to <code>EXEC</code> is the path to the script itself, stored in the <code>$0</code> variable.
+When we invoke the subcommand, because we set <code>child = yup</code>, we skip running the server loop and instead move on to the remainder of the script, which handles each individual request.
 
 <h3>Request handling</h3>
 
 <p>
-While <code>ncat</code> does all the hard work of handling TCP networking, it doesn&rsquo;t actually do anything about HTTP, so we get to implement that within the script.
+While <code>socat</code> does all the hard work of handling TCP networking, it doesn&rsquo;t actually do anything about HTTP, so we get to implement that within the script.
 So the first thing we do is define a <code>respond</code> function which takes a <a href="https://en.wikipedia.org/wiki/List_of_HTTP_status_codes">numeric status code</a> <code>code</code>, a <a href="https://en.wikipedia.org/wiki/Media_type">MIME type</a> <code>type</code>, and optional <code>flags</code> to control things like caching or compression, and uses those arguments to print the headers of the reply.
 
 <p>
@@ -111,7 +116,7 @@ We read the method, the path (which we call <code>reqpath</code> to avoid collid
 
 <p>
 We have to handle the <code>\r\n</code>s in the request explicitly, which is annoying, but not too much of a problem.
-Fortunately, for responses, <code>ncat</code> inserts <code>\r</code>s as necessary so we don&rsquo;t have to think about them in our <code>echo</code> calls.
+Fortunately, for responses, the <code>\r</code>s don&rsquo;t seem to be necessary, so we don&rsquo;t have to think about them in our <code>echo</code> calls.
 After the first line, and a bit of handling for query strings, we move on to reading the headers.
 
 <figure>
@@ -216,10 +221,10 @@ When I&rsquo;m working on changes to the site, I can run this script as
 <p>
 and it works great.
 Pages are always served live, so all I have to do is save the page I&rsquo;m working on and reload.
-The server is also always served live thanks to <code>ncat -e $0</code>, so unless I&rsquo;m making a change to the small server-loop section at the very top, I don&rsquo;t even need to re-run the server script after making a change.
+The server is also always served live thanks to the <code>socat EXEC:$0</code>, so unless I&rsquo;m making a change to the small server-loop section at the very top, I don&rsquo;t even need to re-run the server script after making a change.
 
 <p>
-In &ldquo;prod&rdquo;, I package up the contents of the repo from HEAD as well as a fresh <i>es</i> built from HEAD and the couple of binary dependencies (<code>ncat</code>, <code>man</code>, <code>file</code>) into a Docker container and serve it from Google Cloud Run.
+In &ldquo;prod&rdquo;, I package up the contents of the repo from HEAD as well as a fresh <i>es</i> built from HEAD and the couple of binary dependencies (<code>socat</code>, <code>man</code>, <code>file</code>) into a Docker container and serve it from Google Cloud Run.
 Cloud Run takes care of details around HTTPS for me, which is nice.
 Building and deploying a new version is done with the <code>deploy.es</code> script, which runs something like:
 

@@ -27,7 +27,7 @@ if {!~ $PORT ()} {
 if {~ $child ()} {
 	local (child = yup)
 	forever {
-		socat TCP-LISTEN:$server-port,reuseaddr,fork EXEC:$0,nofork || exit 3
+		socat TCP-LISTEN:$server-port EXEC:$0,nofork || exit 3
 	}
 }
 
@@ -142,9 +142,12 @@ fn build-nav {
 #
 
 let (opener = <=%read) {
-	# Bail on the first signs of an attempted TLS connection.We can't
+	# Bail on the first signs of an attempted TLS connection.  We can't
 	# handle it and if we don't stop now it'll just cause mayhem.
-	if {~ $opener \x16\x03\x01*} {exit}
+	if {~ $opener \x16\x03\x01*} {
+		echo >[1=2] 'Bailing on attempted TLS connection...'
+		exit
+	}
 	(method reqpath version) = <={%split ' ' <={~~ $opener *\r}}
 }
 

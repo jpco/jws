@@ -246,15 +246,21 @@ That&rsquo;s C for you.
 Another distinctive part of <i>es</i> is its handling of file descriptors.
 
 <p>
-This results from a simple problem: shells generally give their users access to file descriptors identified by number.
-This means that, if implemented in the naïve way, users have access to every file descriptor used by the shell, and can mess with those file descriptors in ways that are make it difficult for the shell to function or the user to reason about.
+<i>Es</i>, like other shells, exposes open files to users as file descriptors&mdash;literally, the numbers 0, 1, 2, and so on.
+If implemented in the naïve way, users have access to every file descriptor used by the shell, and can mess with those file descriptors in ways that are make it difficult for the shell to function or the user to reason about.
 
 <p>
-To prevent this, <i>es</i> presents a set of file descriptors to the user that differ from its own internal idea of them, and, when fork/execing, places the user-visible descriptors in the right places for the child processes.
+To prevent this, and to make it possible to have internal file descriptors that users can&rsquo;t touch, <i>es</i> presents a set of file descriptors to the user that differ from the &ldquo;real&rdquo; set of kernel-produced fds that it has.
+When it spawns a child process, <i>es</i> shuffles around the real kernel file descriptors to match what the user sees, so that the child process has the same picture.
+As a side benefit, this also enables running shell built-ins within redirections without requiring a fork.
 
 <p>
-As a side benefit, this user-fd/runtime-fd split also enables running shell built-ins within redirections without requiring a fork.
-For example, the <code>$&amp;read</code> primitive starts with a call to <code>fdmap(0)</code>.
-This call allows the primitive to work on the real file descriptor which its standard input appears to be, whether or not it&rsquo;s really fd 0, or some other file which has been redirected.
+This works with two core sets of functions: <code>registerfd()</code> for the real file descriptors and the pair of <code>defer_mvfd()</code> and <code>defer_close()</code> for user file descriptors.
+
+<p>
+The function <code>registerfd()</code> takes a pointer to a real file descriptor, and a &ldquo;policy&rdquo;, as arguments.
+The policy indicates what to do about the file descriptor on fork or exec: either <code>fd_keep</code> (never automatically close), <code>fd_closeonfork</code> (close when forking), or <code>fd_closeonexec</code> (close when execing a child -- that is, set the descriptor to have <code>FD_CLOEXEC</code>).
+When <i>es</i> forks and has to place the user file descriptors in their right places, it may have to move around other file descriptors to do so, and <code>registerfd()</code> is the mechanism by which it knows what other file descriptors exist.
+
 
 </main>
