@@ -27,7 +27,7 @@ if {!~ $PORT ()} {
 if {~ $child ()} {
 	local (child = yup)
 	forever {
-		socat TCP-LISTEN:$server-port EXEC:$0,nofork || exit 3
+		socat TCP-LISTEN:$server-port,reuseaddr,fork EXEC:$0,nofork || exit 3
 	}
 }
 

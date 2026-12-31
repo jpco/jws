@@ -29,7 +29,7 @@ After a bit of messing about to decide on a <code>$server-port</code> based on t
 <code>if {~ $child ()} {
 	local (child = yup)
 	forever {
-		socat TCP-LISTEN:$server-port EXEC:$0,nofork || exit 3
+		socat TCP-LISTEN:$server-port,reuseaddr,fork EXEC:$0,nofork || exit 3
 	}
 }</code>
 </pre>
@@ -50,12 +50,12 @@ The exact invocation looks like this:
 
 <figure>
 <pre>
-<code>socat TCP-LISTEN:$server-port EXEC:$0,nofork</code>
+<code>socat TCP-LISTEN:$server-port,reuseaddr,fork EXEC:$0,nofork</code>
 </pre>
 </figure>
 
 <p>
-The <code>TCP-LISTEN:$server-port</code> argument configures <code>socat</code> to listen for TCP connections on the port <code>$server-port</code>.
+The <code>TCP-LISTEN:$server-port,reuseaddr,fork</code> argument configures <code>socat</code> to listen for TCP connections on the port <code>$server-port</code>.
 The server port is set to 8080 when running within a container, since that&rsquo;s the standard, and 8181 when running standalone, since that&rsquo;s more likely to be free on an arbitrary host.
 
 <p>
